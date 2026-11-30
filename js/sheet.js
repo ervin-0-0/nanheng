@@ -12,8 +12,8 @@
 (() => {
   const SHEET_ID = '';
   const TABS = { sessions: '結紮場次', pets: '等家的孩子', help: '互助看板', aima: '互助設定' };
-  const FB_PAGE = 'https://www.facebook.com/profile.php?id=100063551122273';
-  const FB_MSG = 'https://m.me/100063551122273';
+  const FB_PAGE = 'https://www.facebook.com/nanhengpaws';
+  const FB_MSG = 'https://m.me/61597298481058';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const helpers = window.Nanheng || { breakText() {}, initCarousel() {} };
 
