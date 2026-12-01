@@ -1,3 +1,4 @@
 User-agent: *
 Allow: /
+Disallow: /media/
 Sitemap: https://nanhengpaws.org/sitemap.xml
