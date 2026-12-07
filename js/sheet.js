@@ -1,6 +1,6 @@
 /* =========================================================
    從 Google 試算表讀「常改的內容」
-   ─ 結紮場次、等家的孩子、愛媽互助 ─
+   ─ 結紮場次、等家的孩子、愛媽互助、每月收支（財務公開頁） ─
    （「最新消息」2026-11-16 起改看社群；「所需物資」2026-11-17 起不讀——公開列物資需求等於募物資，協會沒有勸募許可）
 
    設定方式：
@@ -11,7 +11,7 @@
    ========================================================= */
 (() => {
   const SHEET_ID = '';
-  const TABS = { sessions: '結紮場次', pets: '等家的孩子', help: '互助看板', aima: '互助設定' };
+  const TABS = { sessions: '結紮場次', pets: '等家的孩子', help: '互助看板', aima: '互助設定', finance: '每月收支' };
   const FB_PAGE = 'https://www.facebook.com/nanhengpaws';
   const FB_MSG = 'https://m.me/61597298481058';
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -310,6 +310,162 @@
     }
   };
 
+  /* ---------- 財務公開：每月收支 ---------- */
+  // 試算表「每月收支」一列一筆：月份｜收支（收入／支出）｜項目｜金額｜成果｜說明｜顯示
+  // 例：2026/11｜支出｜結紮｜8000｜12 隻完成結紮｜甲仙場次。
+  // 「成果」寫這筆錢換到什麼（幾隻、幾公斤），網站會特別標出來；說明不要寫捐款人的名字。
+  const FIN_ICON = [
+    [/結紮|絕育/, '<use href="#cage-b" x="0" y="5" width="40" height="30"/><use href="#cat" x="12" y="8" width="16" height="21" style="--fur:#EE8A2B;--stripe:#B5452D"/><use href="#cage-f" x="0" y="5" width="40" height="30"/>'],
+    [/醫|藥|診|疫苗|手術/, '<use href="#med" x="2" y="5" width="36" height="28.8"/>'],
+    [/飼料|糧|罐頭|食/, '<use href="#bowl" x="2" y="18" width="36" height="18"/><use href="#paw" x="12" y="1" width="16" height="16" fill="#EE8A2B"/>'],
+    [/交通|油|車|運/, '<use href="#truck" x="0" y="9" width="40" height="23"/>'],
+    [/狗園|場地|水電|租|修|設備|用品/, '<use href="#doghouse" x="2" y="3" width="36" height="31.5"/>'],
+    [/捐/, '<use href="#heart" x="6" y="7" width="28" height="24.5" fill="#E0503C"/>'],
+    [/義賣|販售|銷售/, '<use href="#bag" x="9" y="3" width="22" height="28"/>'],
+    [/補助|政府/, '<use href="#office" x="4" y="3" width="32" height="29.3"/>'],
+  ];
+  const FIN_OTHER = '<use href="#paw" x="8" y="8" width="24" height="24" fill="#F5A6BE"/>';
+  const finIcon = (name) => (FIN_ICON.find(([re]) => re.test(name)) || [null, FIN_OTHER])[1];
+
+  // 月份：2026/11、2026-11、2026年11月、115/11（民國年）；試算表把它變成日期（11/1/2026）也可以
+  const parseMonth = (s) => {
+    const t = (s || '').trim();
+    let m = t.match(/^(\d{3,4})\s*[\/\-.年]\s*(\d{1,2})/);
+    let y; let mo;
+    if (m) { y = Number(m[1]); mo = Number(m[2]); }
+    else if ((m = t.match(/^(\d{1,2})\/\d{1,2}\/(\d{4})/))) { y = Number(m[2]); mo = Number(m[1]); }
+    else return null;
+    if (y < 1911) y += 1911;
+    return mo >= 1 && mo <= 12 ? { y, m: mo } : null;
+  };
+  const money = (s) => (/\d/.test(s || '') ? Number(String(s).replace(/[^\d.-]/g, '')) : NaN);
+  const fmt = (n) => Math.round(n).toLocaleString('en-US');
+  const yuan = (n) => {
+    const b = el('b', 'en', `${n < 0 ? '−' : ''}${fmt(Math.abs(n))}`);
+    const frag = document.createDocumentFragment();
+    frag.append(b, el('small', '', '元'));
+    return frag;
+  };
+
+  const renderFinance = (rows) => {
+    const box = document.getElementById('fin-data');
+    if (!box) return;
+    const items = rows
+      .map((o) => ({
+        when: parseMonth(o['月份']),
+        dir: /^收/.test(o['收支']) ? 'in' : /^支/.test(o['收支']) ? 'out' : '',
+        cat: o['項目'] || '其他',
+        amt: money(o['金額']),
+        result: o['成果'] || '',
+        note: o['說明'] || '',
+      }))
+      .filter((o) => o.when && o.dir && Number.isFinite(o.amt));
+    if (!items.length) return;
+
+    const total = (list, dir) => list.filter((o) => o.dir === dir).reduce((a, o) => a + o.amt, 0);
+
+    const fillBars = (list, dir) => {
+      const fig = box.querySelector(`.fin-bars--${dir}`);
+      const byCat = new Map();
+      list.filter((o) => o.dir === dir).forEach((o) => byCat.set(o.cat, (byCat.get(o.cat) || 0) + o.amt));
+      const cats = [...byCat].sort((a, b) => b[1] - a[1]);
+      const sum = cats.reduce((a, [, v]) => a + v, 0);
+      const max = cats.length ? cats[0][1] : 0;
+      fig.hidden = !cats.length;
+      fig.querySelector('ul').replaceChildren(...cats.map(([cat, v]) => {
+        const li = el('li', 'fin-bar-row');
+        const ico = el('span', 'fin-ico');
+        ico.append(svg(finIcon(cat), '0 0 40 40'));
+        const num = el('span', 'fin-bar-num', `${fmt(v)} 元`);
+        if (sum > 0) num.append(el('small', '', `${Math.round((v / sum) * 100)}%`));
+        const track = el('span', 'fin-bar-track');
+        const bar = el('span', 'fin-bar');
+        bar.style.width = `${max > 0 && v > 0 ? Math.max((v / max) * 100, 2) : 0}%`;
+        track.append(bar);
+        li.append(ico, el('span', 'fin-bar-name', cat), num, track);
+        return li;
+      }));
+    };
+
+    const monthCard = (list, m, open) => {
+      const d = el('details', 'fin-month');
+      d.open = open;
+      const s = el('summary');
+      const date = el('span', 'fin-m-date');
+      date.append(el('b', 'en', String(m)), ' 月');
+      s.append(date);
+      [['in', '收入'], ['out', '支出']].forEach(([dir, label]) => {
+        const amt = el('span', `fin-m-amt fin-m-amt--${dir}`, `${label} `);
+        amt.append(yuan(total(list, dir)));
+        s.append(amt);
+      });
+      const body = el('div', 'fin-m-body');
+      [['in', '收入'], ['out', '支出']].forEach(([dir, label]) => {
+        const part = list.filter((o) => o.dir === dir);
+        if (!part.length) return;
+        const col = el('div', `fin-m-col fin-m-col--${dir}`);
+        const ul = el('ul');
+        part.forEach((o) => {
+          const li = el('li');
+          li.append(el('span', 'fin-m-cat', o.cat), el('span', 'fin-m-num', `${fmt(o.amt)} 元`));
+          if (o.result) {
+            const r = el('span', 'fin-m-result');
+            r.append(svg('<use href="#paw" fill="currentColor"/>', '0 0 40 40'), o.result);
+            li.append(r);
+          }
+          if (o.note) li.append(el('small', 'fin-m-note', o.note));
+          ul.append(li);
+        });
+        col.append(el('h4', '', label), ul);
+        body.append(col);
+      });
+      d.append(s, body);
+      return d;
+    };
+
+    const show = (year) => {
+      const list = items.filter((o) => o.when.y === year);
+      const months = [...new Set(list.map((o) => o.when.m))].sort((a, b) => b - a);
+      const first = months[months.length - 1];
+      const last = months[0];
+      const range = box.closest('section').querySelector('.fin-range');
+      if (range) {
+        range.textContent = first === last ? `${year} 年 ${last} 月` : `${year} 年 ${first} 月到 ${last} 月`;
+        range.hidden = false;
+      }
+      box.querySelector('.fin-sum-title').textContent = `${year} 年合計`;
+      const tin = total(list, 'in');
+      const tout = total(list, 'out');
+      [['in', tin], ['out', tout], ['net', tin - tout]].forEach(([k, v]) => {
+        box.querySelector(`[data-sum="${k}"]`).replaceChildren(yuan(v));
+      });
+      fillBars(list, 'out');
+      fillBars(list, 'in');
+      box.querySelector('.fin-months').replaceChildren(...months.map((m, i) => monthCard(list.filter((o) => o.when.m === m), m, i === 0)));
+      helpers.breakText([box]);
+    };
+
+    const years = [...new Set(items.map((o) => o.when.y))].sort((a, b) => b - a);
+    const yearBox = box.querySelector('.fin-years');
+    if (years.length > 1) {
+      yearBox.replaceChildren(...years.map((y, i) => {
+        const b = el('button', 'fin-year', `${y} 年`);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(i === 0));
+        b.addEventListener('click', () => {
+          yearBox.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+          show(y);
+        });
+        return b;
+      }));
+      yearBox.hidden = false;
+    }
+    show(years[0]);
+    const empty = document.getElementById('fin-empty');
+    if (empty) empty.hidden = true;
+    box.hidden = false;
+  };
+
   /* ---------- 全部一起 ---------- */
   const renderAll = (data) => {
     const run = (fn, rows) => { try { if (rows && rows.length) fn(rows); } catch (e) { /* 單一區塊出錯不影響其他 */ } };
@@ -317,10 +473,11 @@
     run(renderPets, data.pets);
     run(renderHelp, data.help);
     run(renderAimaSettings, data.aima);
+    run(renderFinance, data.finance);
   };
 
   // 拆頁後每頁只有部分區塊，只抓這一頁用得到的分頁
-  const TARGETS = { sessions: '#tnr-sessions', pets: '#pets', help: '#help-list', aima: '#aima' };
+  const TARGETS = { sessions: '#tnr-sessions', pets: '#pets', help: '#help-list', aima: '#aima', finance: '#fin-data' };
   const load = async () => {
     const keys = Object.keys(TABS).filter((k) => document.querySelector(TARGETS[k]));
     const results = await Promise.allSettled(keys.map((k) => loadTab(TABS[k])));
